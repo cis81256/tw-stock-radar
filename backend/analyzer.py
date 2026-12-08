@@ -53,8 +53,9 @@ def _call_gemini_structured(prompt: str) -> BatchAnalysisResult:
     schema = BatchAnalysisResult.model_json_schema()
 
     models_to_try = [GEMINI_MODEL]
-    if GEMINI_FALLBACK_MODEL and GEMINI_FALLBACK_MODEL not in models_to_try:
-        models_to_try.append(GEMINI_FALLBACK_MODEL)
+    for fallback in (GEMINI_FALLBACK_MODEL, "gemini-3.1-flash-lite"):
+        if fallback and fallback not in models_to_try:
+            models_to_try.append(fallback)
 
     last_err: Exception | None = None
     for model_name in models_to_try:

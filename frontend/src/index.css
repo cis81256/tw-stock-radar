@@ -13,11 +13,11 @@
 }
 
 .safe-top {
-  padding-top: max(env(safe-area-inset-top), 0.75rem);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.85rem);
 }
 
 .safe-bottom {
-  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 0.75rem);
 }
 
 .tabular-nums {

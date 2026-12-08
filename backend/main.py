@@ -45,7 +45,7 @@ def run_post_market() -> None:
     logger.info("=== [1/5] Evaluating existing TRACKING picks ===")
     evaluate_tracking_picks(sb)
 
-    # Step 2: Fetch TWSE whitelist, daily quotes, institutional flow, and historical K-bars
+    # Step 2: Fetch TWSE whitelist, daily quotes (MI_INDEX real-time EOD), institutional flow, and K-bars
     logger.info("=== [2/5] Fetching TWSE market data ===")
     whitelist = fetch_day_trade_whitelist()
     quotes = fetch_daily_quotes()
@@ -58,8 +58,8 @@ def run_post_market() -> None:
         raise RuntimeError("No pre-filtered candidates found.")
     hist_map = fetch_historical_ohlcv(candidates, period="45d")
 
-    # Step 3: 0-Token dual-direction screening
-    logger.info("=== [3/5] Running 0-token LONG/SHORT screener ===")
+    # Step 3: 0-Token dual-direction price-band screening (10 UNDER_100 + 10 RANGE_100_140)
+    logger.info("=== [3/5] Running 0-token LONG/SHORT price-band screener ===")
     screened = screen_stocks(quotes, inst_flow, hist_map)
     if not screened:
         logger.warning("Screener returned 0 picks; skipping LLM call.")
@@ -69,10 +69,12 @@ def run_post_market() -> None:
     logger.info("=== [4/5] Fetching Google News RSS headlines ===")
     news_map = fetch_news_for_picks(screened, max_items=2)
 
-    # Step 5: Single Gemini Structured Output call & upsert to Supabase
+    # Step 5: Single Gemini Structured Output call & replace-upsert to Supabase
     logger.info("=== [5/5] Calling Gemini Structured Output & writing to Supabase ===")
     market_context, ai_map = analyze_post_market(screened, news_map)
-    target_date = next_trading_date(now_tw().date()).isoformat()
+    now_dt = now_tw()
+    target_date = next_trading_date(now_dt.date()).isoformat()
+    updated_iso = now_dt.isoformat()
 
     rows = []
     for item in screened:
@@ -94,7 +96,7 @@ def run_post_market() -> None:
         ai_summary = (
             ai["ai_summary"]
             if ai and ai.get("ai_summary")
-            else f"量比{item['metrics']['vol_ratio']}x，法人同步表態"
+            else f"量比{item['metrics']['vol_ratio']}x，成交值{item['metrics']['turnover_yi']}億"
         )
 
         rows.append(
@@ -114,21 +116,32 @@ def run_post_market() -> None:
                 "ai_summary": ai_summary,
                 "market_context": market_context,
                 "status": "TRACKING",
+                "created_at": updated_iso,
             }
         )
+
+    # Remove stale rows for the same (target_trade_date, 1530_POST) before inserting fresh batch
+    sb.table("daily_picks").delete().eq("target_trade_date", target_date).eq(
+        "session", "1530_POST"
+    ).execute()
 
     sb.table("daily_picks").upsert(
         rows, on_conflict="target_trade_date,session,ticker"
     ).execute()
     logger.info(
-        "Successfully upserted %d picks for %s (1530_POST).", len(rows), target_date
+        "Successfully wrote %d fresh picks for %s (1530_POST) at %s.",
+        len(rows),
+        target_date,
+        updated_iso,
     )
 
 
 def run_pre_market() -> None:
     """08:10 pre-market flow: load latest 1530_POST picks -> US indices & news -> calibrate -> upsert."""
     sb = get_supabase_client()
-    target_date = current_or_next_trading_date(now_tw().date()).isoformat()
+    now_dt = now_tw()
+    target_date = current_or_next_trading_date(now_dt.date()).isoformat()
+    updated_iso = now_dt.isoformat()
 
     logger.info("=== [1/4] Loading latest 1530_POST picks ===")
     resp = (
@@ -141,7 +154,6 @@ def run_pre_market() -> None:
     post_picks = resp.data or []
 
     if not post_picks:
-        # Fallback: load the most recent 1530_POST batch
         latest = (
             sb.table("daily_picks")
             .select("target_trade_date")
@@ -206,16 +218,22 @@ def run_pre_market() -> None:
                 "ai_summary": ai["ai_summary"] if ai else r.get("ai_summary"),
                 "market_context": market_context,
                 "status": "TRACKING",
+                "created_at": updated_iso,
             }
         )
+
+    sb.table("daily_picks").delete().eq("target_trade_date", target_date).eq(
+        "session", "0810_PRE"
+    ).execute()
 
     sb.table("daily_picks").upsert(
         rows, on_conflict="target_trade_date,session,ticker"
     ).execute()
     logger.info(
-        "Successfully upserted %d calibrated picks for %s (0810_PRE).",
+        "Successfully wrote %d calibrated picks for %s (0810_PRE) at %s.",
         len(rows),
         target_date,
+        updated_iso,
     )
 
 

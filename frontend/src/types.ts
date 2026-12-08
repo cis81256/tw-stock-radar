@@ -9,9 +9,12 @@ export interface UsQuote {
 }
 
 export interface PickMetrics {
+  price_band?: 'UNDER_100' | 'RANGE_100_140' | string;
+  quote_date?: string;
   close?: number;
   change_pct?: number;
   volume_lots?: number;
+  turnover_yi?: number;
   vol_ratio?: number;
   amplitude_pct?: number;
   ma5?: number;

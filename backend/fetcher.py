@@ -1,4 +1,4 @@
-"""Market data fetcher: TWSE OpenAPI / RWD endpoints + yfinance / Yahoo Chart API."""
+"""Market data fetcher: TWSE RWD MI_INDEX (real-time EOD) + T86 + Yahoo Finance OHLCV."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def fetch_yahoo_chart_bars(symbol: str, range_str: str = "45d") -> list[dict[str
             return []
         res = res_list[0]
         timestamps = res.get("timestamp") or []
-        quote_list = ((res.get("indicators") or {}).get("quote") or [{}])
+        quote_list = (res.get("indicators") or {}).get("quote") or [{}]
         q = quote_list[0] if quote_list else {}
         opens = q.get("open") or []
         highs = q.get("high") or []
@@ -106,21 +106,7 @@ def fetch_day_trade_whitelist() -> set[str]:
     """Fetch TWSE eligible day-trading stock codes (4-digit ordinary stocks)."""
     whitelist: set[str] = set()
 
-    # Source 1: TWSE OpenAPI TWTB4U
-    try:
-        data = _get_json("https://openapi.twse.com.tw/v1/exchangeReport/TWTB4U")
-        if isinstance(data, list):
-            for row in data:
-                code = str(row.get("Code", "")).strip()
-                if TICKER_RE.match(code):
-                    whitelist.add(code)
-        if whitelist:
-            logger.info("Loaded %d tickers from TWSE OpenAPI TWTB4U.", len(whitelist))
-            return whitelist
-    except Exception as exc:
-        logger.warning("TWSE OpenAPI TWTB4U failed: %s", exc)
-
-    # Source 2: TWSE RWD TWTB4U fallback (look back up to 5 days)
+    # Source 1: TWSE RWD TWTB4U (most up-to-date)
     today = now_tw().date()
     for offset in range(6):
         d = today - timedelta(days=offset)
@@ -151,59 +137,40 @@ def fetch_day_trade_whitelist() -> set[str]:
         except Exception as exc:
             logger.debug("TWSE RWD TWTB4U (%s) failed: %s", date_str, exc)
 
+    # Source 2: TWSE OpenAPI TWTB4U fallback
+    try:
+        data = _get_json("https://openapi.twse.com.tw/v1/exchangeReport/TWTB4U")
+        if isinstance(data, list):
+            for row in data:
+                code = str(row.get("Code", "")).strip()
+                if TICKER_RE.match(code):
+                    whitelist.add(code)
+        if whitelist:
+            logger.info("Loaded %d tickers from TWSE OpenAPI TWTB4U.", len(whitelist))
+            return whitelist
+    except Exception as exc:
+        logger.warning("TWSE OpenAPI TWTB4U failed: %s", exc)
+
     logger.warning("Could not load TWSE day-trade whitelist; falling back to all 4-digit stocks.")
     return whitelist
 
 
 def fetch_daily_quotes() -> dict[str, dict[str, Any]]:
-    """Fetch latest daily OHLCV for all TWSE listed stocks."""
+    """Fetch latest daily OHLCV for all TWSE listed stocks (RWD MI_INDEX primary for real-time EOD)."""
     quotes: dict[str, dict[str, Any]] = {}
 
-    # Source 1: TWSE OpenAPI STOCK_DAY_ALL
-    try:
-        data = _get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
-        if isinstance(data, list) and data:
-            for row in data:
-                code = str(row.get("Code", "")).strip()
-                if not TICKER_RE.match(code):
-                    continue
-                close = _to_float(row.get("ClosingPrice"))
-                open_p = _to_float(row.get("OpeningPrice"))
-                high = _to_float(row.get("HighestPrice"))
-                low = _to_float(row.get("LowestPrice"))
-                vol_shares = _to_int(row.get("TradeVolume"))
-                change = _to_float(row.get("Change")) or 0.0
-                if not close or not open_p or not high or not low or vol_shares <= 0:
-                    continue
-                prev_close = close - change if (close - change) > 0 else open_p
-                quotes[code] = {
-                    "ticker": code,
-                    "name": str(row.get("Name", code)).strip(),
-                    "open": open_p,
-                    "high": high,
-                    "low": low,
-                    "close": close,
-                    "prev_close": prev_close,
-                    "change": change,
-                    "change_pct": round((change / prev_close) * 100, 2) if prev_close else 0.0,
-                    "volume_shares": vol_shares,
-                    "volume_lots": round(vol_shares / 1000.0, 1),
-                    "amplitude_pct": round(((high - low) / prev_close) * 100, 2) if prev_close else 0.0,
-                }
-            if quotes:
-                logger.info("Loaded %d daily quotes from TWSE STOCK_DAY_ALL.", len(quotes))
-                return quotes
-    except Exception as exc:
-        logger.warning("TWSE OpenAPI STOCK_DAY_ALL failed: %s", exc)
-
-    # Source 2: TWSE RWD MI_INDEX fallback
+    # Source 1 (PRIMARY): TWSE RWD MI_INDEX (updates right after market close; OpenAPI can lag 1 day!)
     today = now_tw().date()
-    for offset in range(6):
+    for offset in range(7):
         d = today - timedelta(days=offset)
         if d.weekday() >= 5:
             continue
         date_str = d.strftime("%Y%m%d")
-        url = f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={date_str}&type=ALLBUT0999&response=json"
+        iso_date = d.isoformat()
+        url = (
+            f"https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
+            f"?date={date_str}&type=ALLBUT0999&response=json"
+        )
         try:
             payload = _get_json(url)
             if payload.get("stat") != "OK":
@@ -214,6 +181,7 @@ def fetch_daily_quotes() -> dict[str, dict[str, Any]]:
                     idx_code = fields.index("證券代號")
                     idx_name = fields.index("證券名稱")
                     idx_vol = fields.index("成交股數")
+                    idx_val = fields.index("成交金額") if "成交金額" in fields else -1
                     idx_open = fields.index("開盤價")
                     idx_high = fields.index("最高價")
                     idx_low = fields.index("最低價")
@@ -231,6 +199,11 @@ def fetch_daily_quotes() -> dict[str, dict[str, Any]]:
                         vol_shares = _to_int(r[idx_vol])
                         if not close or not open_p or not high or not low or vol_shares <= 0:
                             continue
+                        trade_val = (
+                            _to_int(r[idx_val])
+                            if idx_val >= 0
+                            else int(round(vol_shares * close))
+                        )
                         diff = _to_float(r[idx_diff]) if idx_diff >= 0 else 0.0
                         diff = diff or 0.0
                         if idx_sign >= 0 and "-" in str(r[idx_sign]):
@@ -239,6 +212,7 @@ def fetch_daily_quotes() -> dict[str, dict[str, Any]]:
                         quotes[code] = {
                             "ticker": code,
                             "name": str(r[idx_name]).strip(),
+                            "quote_date": iso_date,
                             "open": open_p,
                             "high": high,
                             "low": low,
@@ -248,13 +222,60 @@ def fetch_daily_quotes() -> dict[str, dict[str, Any]]:
                             "change_pct": round((diff / prev_close) * 100, 2) if prev_close else 0.0,
                             "volume_shares": vol_shares,
                             "volume_lots": round(vol_shares / 1000.0, 1),
+                            "trade_value_ntd": trade_val,
+                            "turnover_yi": round(trade_val / 100_000_000.0, 2),
                             "amplitude_pct": round(((high - low) / prev_close) * 100, 2) if prev_close else 0.0,
                         }
                     if quotes:
-                        logger.info("Loaded %d daily quotes from TWSE MI_INDEX (%s).", len(quotes), date_str)
+                        logger.info(
+                            "Loaded %d daily quotes from TWSE MI_INDEX (%s).",
+                            len(quotes),
+                            date_str,
+                        )
                         return quotes
         except Exception as exc:
             logger.debug("TWSE MI_INDEX (%s) failed: %s", date_str, exc)
+
+    # Source 2 (FALLBACK): TWSE OpenAPI STOCK_DAY_ALL
+    try:
+        data = _get_json("https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL")
+        if isinstance(data, list) and data:
+            for row in data:
+                code = str(row.get("Code", "")).strip()
+                if not TICKER_RE.match(code):
+                    continue
+                close = _to_float(row.get("ClosingPrice"))
+                open_p = _to_float(row.get("OpeningPrice"))
+                high = _to_float(row.get("HighestPrice"))
+                low = _to_float(row.get("LowestPrice"))
+                vol_shares = _to_int(row.get("TradeVolume"))
+                trade_val = _to_int(row.get("TradeValue")) or int(round(vol_shares * (close or 0)))
+                change = _to_float(row.get("Change")) or 0.0
+                if not close or not open_p or not high or not low or vol_shares <= 0:
+                    continue
+                prev_close = close - change if (close - change) > 0 else open_p
+                quotes[code] = {
+                    "ticker": code,
+                    "name": str(row.get("Name", code)).strip(),
+                    "quote_date": today.isoformat(),
+                    "open": open_p,
+                    "high": high,
+                    "low": low,
+                    "close": close,
+                    "prev_close": prev_close,
+                    "change": change,
+                    "change_pct": round((change / prev_close) * 100, 2) if prev_close else 0.0,
+                    "volume_shares": vol_shares,
+                    "volume_lots": round(vol_shares / 1000.0, 1),
+                    "trade_value_ntd": trade_val,
+                    "turnover_yi": round(trade_val / 100_000_000.0, 2),
+                    "amplitude_pct": round(((high - low) / prev_close) * 100, 2) if prev_close else 0.0,
+                }
+            if quotes:
+                logger.info("Loaded %d daily quotes from TWSE OpenAPI fallback.", len(quotes))
+                return quotes
+    except Exception as exc:
+        logger.warning("TWSE OpenAPI STOCK_DAY_ALL fallback failed: %s", exc)
 
     return quotes
 
@@ -365,7 +386,6 @@ def fetch_historical_ohlcv(
             except Exception as exc:
                 logger.warning("yfinance chunk %d failed: %s", i, exc)
 
-    # Pure-Python HTTP fallback for any missing tickers
     missing = [t for t in tickers if t not in result]
     if missing:
         with ThreadPoolExecutor(max_workers=8) as pool:

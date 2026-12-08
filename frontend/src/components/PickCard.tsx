@@ -127,9 +127,24 @@ export function PickCard({ pick }: PickCardProps) {
 
           {/* Technical & Institutional Grid */}
           <div className="grid grid-cols-3 gap-1.5">
+            <MetricPill
+              label="成交量"
+              value={m.volume_lots != null ? `${m.volume_lots.toLocaleString()} 張` : '-'}
+              accent="text-slate-100"
+            />
+            <MetricPill
+              label="成交值"
+              value={m.turnover_yi != null ? `${m.turnover_yi} 億` : '-'}
+              accent="text-amber-300"
+            />
             <MetricPill label="量比" value={m.vol_ratio != null ? `${m.vol_ratio}x` : '-'} />
             <MetricPill label="RSI(6)" value={m.rsi6 != null ? `${m.rsi6}` : '-'} />
             <MetricPill label="ATR(14)" value={m.atr14 != null ? `${m.atr14}` : '-'} />
+            <MetricPill
+              label="盈虧比"
+              value={m.rr_ratio != null ? `${m.rr_ratio}:1` : '-'}
+              accent="text-sky-300"
+            />
             <MetricPill
               label="外資佔比"
               value={m.foreign_ratio_pct != null ? `${m.foreign_ratio_pct > 0 ? '+' : ''}${m.foreign_ratio_pct}%` : '-'}
@@ -156,14 +171,23 @@ export function PickCard({ pick }: PickCardProps) {
                   : undefined
               }
             />
-            <MetricPill
-              label="盈虧比"
-              value={m.rr_ratio != null ? `${m.rr_ratio}:1` : '-'}
-              accent="text-sky-300"
-            />
-            <MetricPill label="5MA / 乖離" value={m.ma5 != null ? `${m.ma5} (${m.bias_5d_pct ?? 0}%)` : '-'} />
             <MetricPill label="振幅" value={m.amplitude_pct != null ? `${m.amplitude_pct}%` : '-'} />
+            <MetricPill label="5MA / 乖離" value={m.ma5 != null ? `${m.ma5} (${m.bias_5d_pct ?? 0}%)` : '-'} />
             <MetricPill label="Pivot R1/S1" value={m.r1 != null && m.s1 != null ? `${m.r1}/${m.s1}` : '-'} />
+            <MetricPill
+              label="價位族群"
+              value={
+                m.price_band === 'RANGE_100_140'
+                  ? '100-140元'
+                  : m.price_band === 'UNDER_100'
+                  ? '100元以下'
+                  : ref >= 100 && ref <= 140
+                  ? '100-140元'
+                  : ref < 100
+                  ? '100元以下'
+                  : '其他'
+              }
+            />
           </div>
 
           {/* News Headlines */}

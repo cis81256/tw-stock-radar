@@ -7,11 +7,38 @@ import type { DailyPick, DirectionType, SessionType } from './types';
 
 type TabType = 'today' | 'backtest';
 type DirectionFilter = 'ALL' | DirectionType;
+type PriceBandFilter = 'ALL' | 'RANGE_100_140' | 'UNDER_100';
+
+function getPriceBand(p: DailyPick): 'RANGE_100_140' | 'UNDER_100' | 'OTHER' {
+  const tag = p.metrics_json?.price_band;
+  if (tag === 'RANGE_100_140' || tag === 'UNDER_100') return tag;
+  const price = Number(p.ref_price);
+  if (price >= 100 && price <= 140) return 'RANGE_100_140';
+  if (price < 100) return 'UNDER_100';
+  return 'OTHER';
+}
+
+function formatTwTimestamp(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('zh-TW', {
+    timeZone: 'Asia/Taipei',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  return `${get('month')}/${get('day')} ${get('hour')}:${get('minute')}`;
+}
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabType>('today');
   const [session, setSession] = useState<SessionType>('0810_PRE');
   const [dirFilter, setDirFilter] = useState<DirectionFilter>('ALL');
+  const [priceBandFilter, setPriceBandFilter] = useState<PriceBandFilter>('ALL');
   const [allPicks, setAllPicks] = useState<DailyPick[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +62,6 @@ export default function App() {
     const rows = (data as DailyPick[]) || [];
     setAllPicks(rows);
 
-    // Auto-select session with latest available data if 0810_PRE has none yet
     if (rows.length > 0) {
       const hasPre = rows.some((r) => r.session === '0810_PRE');
       const hasPost = rows.some((r) => r.session === '1530_POST');
@@ -50,47 +76,83 @@ export default function App() {
     fetchPicks();
   }, [fetchPicks]);
 
-  // Latest target_trade_date for the active session
   const latestSessionData = useMemo(() => {
     const bySession = allPicks.filter((p) => p.session === session);
     if (bySession.length === 0) {
-      return { latestDate: null as string | null, picks: [] as DailyPick[] };
+      return {
+        latestDate: null as string | null,
+        updatedAt: null as string | null,
+        picks: [] as DailyPick[],
+      };
     }
     const latestDate = bySession[0].target_trade_date;
     const picks = bySession.filter((p) => p.target_trade_date === latestDate);
-    return { latestDate, picks };
+    // Most recent created_at in this batch
+    const latestCreatedAt = picks.reduce<string | null>((acc, p) => {
+      if (!p.created_at) return acc;
+      if (!acc || new Date(p.created_at) > new Date(acc)) return p.created_at;
+      return acc;
+    }, null);
+    return {
+      latestDate,
+      updatedAt: formatTwTimestamp(latestCreatedAt),
+      picks,
+    };
   }, [allPicks, session]);
 
-  const filteredPicks = useMemo(() => {
-    if (dirFilter === 'ALL') return latestSessionData.picks;
-    return latestSessionData.picks.filter((p) => p.direction === dirFilter);
-  }, [latestSessionData.picks, dirFilter]);
+  const band100To140Count = latestSessionData.picks.filter(
+    (p) => getPriceBand(p) === 'RANGE_100_140'
+  ).length;
+  const bandUnder100Count = latestSessionData.picks.filter(
+    (p) => getPriceBand(p) === 'UNDER_100'
+  ).length;
 
-  const longCount = latestSessionData.picks.filter((p) => p.direction === 'LONG').length;
-  const shortCount = latestSessionData.picks.filter((p) => p.direction === 'SHORT').length;
+  const bandFilteredPicks = useMemo(() => {
+    if (priceBandFilter === 'ALL') return latestSessionData.picks;
+    return latestSessionData.picks.filter((p) => getPriceBand(p) === priceBandFilter);
+  }, [latestSessionData.picks, priceBandFilter]);
+
+  const filteredPicks = useMemo(() => {
+    if (dirFilter === 'ALL') return bandFilteredPicks;
+    return bandFilteredPicks.filter((p) => p.direction === dirFilter);
+  }, [bandFilteredPicks, dirFilter]);
+
+  const longCount = bandFilteredPicks.filter((p) => p.direction === 'LONG').length;
+  const shortCount = bandFilteredPicks.filter((p) => p.direction === 'SHORT').length;
   const marketContext = latestSessionData.picks[0]?.market_context || null;
   const usOvernight = latestSessionData.picks[0]?.metrics_json?.us_overnight || null;
 
   return (
     <div className="min-h-screen bg-canvas text-slate-100 flex flex-col max-w-md mx-auto relative">
-      {/* Sticky Header */}
-      <header className="sticky top-0 z-20 bg-canvas/90 backdrop-blur-md border-b border-slate-800/80 px-4 pb-3 safe-top">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
+      {/* Sticky Header with iPhone Dynamic Island / Status Bar safe clearance */}
+      <header className="sticky top-0 z-20 bg-canvas/95 backdrop-blur-md border-b border-slate-800/80 px-4 pb-3 safe-top">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
               <Radar className="w-4.5 h-4.5 text-emerald-400" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h1 className="text-base font-bold tracking-tight text-white leading-none">
                 台股當沖雷達
               </h1>
-              <p className="text-[11px] text-slate-400 mt-0.5 font-mono">
-                {activeTab === 'today'
-                  ? latestSessionData.latestDate
-                    ? `目標交易日 ${latestSessionData.latestDate}`
-                    : '等待最新掃描'
-                  : 'D+1 ~ D+3 勝率回測'}
-              </p>
+              {activeTab === 'today' ? (
+                <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-slate-400 font-mono leading-none">
+                  <span>
+                    {latestSessionData.latestDate
+                      ? `目標 ${latestSessionData.latestDate}`
+                      : '等待最新掃描'}
+                  </span>
+                  {latestSessionData.updatedAt && (
+                    <span className="text-emerald-400/90">
+                      • 更新 {latestSessionData.updatedAt}
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400 mt-1 font-mono leading-none">
+                  D+1 ~ D+3 勝率回測
+                </p>
+              )}
             </div>
           </div>
 
@@ -99,15 +161,15 @@ export default function App() {
             onClick={fetchPicks}
             disabled={loading}
             aria-label="重新整理"
-            className="w-9 h-9 rounded-xl bg-surface border border-slate-800 flex items-center justify-center text-slate-300 active:scale-95 transition-transform disabled:opacity-50"
+            className="w-9 h-9 rounded-xl bg-surface border border-slate-800 flex items-center justify-center text-slate-300 active:scale-95 transition-transform disabled:opacity-50 shrink-0"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
-        {/* Today Tab Controls: Session Switcher + Direction Filter */}
+        {/* Today Tab Controls */}
         {activeTab === 'today' && (
-          <div className="mt-3 space-y-2.5">
+          <div className="mt-3 space-y-2">
             {/* Segmented Session Control */}
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-surface p-1 border border-slate-800/90">
               <button
@@ -134,11 +196,38 @@ export default function App() {
               </button>
             </div>
 
+            {/* Price Band Selector: 100-140元 vs 100元以下 */}
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { key: 'ALL', label: `全價位 (${latestSessionData.picks.length})` },
+                  { key: 'RANGE_100_140', label: `100-140元 (${band100To140Count})` },
+                  { key: 'UNDER_100', label: `100元以下 (${bandUnder100Count})` },
+                ] as const
+              ).map((band) => {
+                const active = priceBandFilter === band.key;
+                return (
+                  <button
+                    key={band.key}
+                    type="button"
+                    onClick={() => setPriceBandFilter(band.key)}
+                    className={`rounded-lg py-1 text-[11px] font-semibold border transition-colors ${
+                      active
+                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                        : 'bg-surface border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {band.label}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Direction Filter Pills */}
             <div className="flex items-center gap-2">
               {(
                 [
-                  { key: 'ALL', label: `全部 (${latestSessionData.picks.length})` },
+                  { key: 'ALL', label: `全部 (${bandFilteredPicks.length})` },
                   { key: 'LONG', label: `做多 (${longCount})` },
                   { key: 'SHORT', label: `做空 (${shortCount})` },
                 ] as const
@@ -187,7 +276,6 @@ export default function App() {
           </div>
         ) : activeTab === 'today' ? (
           <>
-            {/* Market Context & US Overnight Strip */}
             {(marketContext || usOvernight) && (
               <section className="rounded-2xl border border-slate-800/80 bg-surface/75 p-3 space-y-2">
                 {usOvernight && Object.keys(usOvernight).length > 0 && (
@@ -216,10 +304,9 @@ export default function App() {
               </section>
             )}
 
-            {/* Pick Cards */}
             {filteredPicks.length === 0 ? (
               <div className="rounded-2xl border border-slate-800 bg-surface p-8 text-center text-sm text-slate-400">
-                此時段尚無符合條件的當沖標的
+                此篩選條件尚無符合的當沖標的
               </div>
             ) : (
               <div className="space-y-3">

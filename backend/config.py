@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -23,13 +24,22 @@ GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 GEMINI_FALLBACK_MODEL: str = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-4-hydrogen").strip()
 
-# Screening defaults
-MIN_VOLUME_LOTS = 3000
-MIN_PRICE = 15.0
+# Research-backed Taiwan day-trading liquidity & price-band thresholds:
+# - Under 100 TWD: >= 5,000 lots AND >= 100M NTD (1億) daily turnover
+# - 100~140 TWD:   >= 2,000 lots AND >= 200M NTD (2億) daily turnover
+UNDER_100_MIN_PRICE = 15.0
+UNDER_100_MAX_PRICE = 100.0
+UNDER_100_MIN_VOLUME_LOTS = 5000
+UNDER_100_MIN_TURNOVER_NTD = 100_000_000
+
+RANGE_100_140_MIN_PRICE = 100.0
+RANGE_100_140_MAX_PRICE = 140.0
+RANGE_100_140_MIN_VOLUME_LOTS = 2000
+RANGE_100_140_MIN_TURNOVER_NTD = 200_000_000
+
 MIN_AMPLITUDE_PCT = 2.5
 MIN_VOLUME_RATIO = 1.5
-MAX_PICKS_PER_DIRECTION = 10
-MIN_TOTAL_PICKS = 5
+PICKS_PER_PRICE_BAND = 10
 MIN_RR_RATIO = 1.5
 
 HTTP_HEADERS = {
@@ -83,10 +93,8 @@ def round_tw_tick(price: float, direction: str = "nearest") -> float:
 
     steps = price / tick
     if direction == "up":
-        import math
         val = math.ceil(steps - 1e-9) * tick
     elif direction == "down":
-        import math
         val = math.floor(steps + 1e-9) * tick
     else:
         val = round(steps) * tick
