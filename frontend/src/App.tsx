@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BarChart3, Radar, RefreshCw } from 'lucide-react';
+import { BarChart3, BookOpen, Radar, RefreshCw } from 'lucide-react';
 import { BacktestView } from './components/BacktestView';
+import { GuideView } from './components/GuideView';
 import { PickCard } from './components/PickCard';
 import { supabase } from './lib/supabase';
 import type { DailyPick, DirectionType, SessionType } from './types';
 
-type TabType = 'today' | 'backtest';
+type TabType = 'today' | 'backtest' | 'guide';
 type DirectionFilter = 'ALL' | DirectionType;
 type PriceBandFilter = 'ALL' | 'RANGE_100_140' | 'UNDER_100';
 
@@ -124,8 +125,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-canvas text-slate-100 flex flex-col max-w-md mx-auto relative">
-      {/* Sticky Header with iPhone Dynamic Island / Status Bar safe clearance */}
-      <header className="sticky top-0 z-20 bg-canvas/95 backdrop-blur-md border-b border-slate-800/80 px-4 pb-3 safe-top">
+      {/* Sticky Header: solid bg-canvas without backdrop-blur to keep Retina text razor-sharp on iOS */}
+      <header className="sticky top-0 z-20 bg-canvas border-b border-slate-800/90 px-4 pb-3 safe-top">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
@@ -148,9 +149,13 @@ export default function App() {
                     </span>
                   )}
                 </div>
-              ) : (
+              ) : activeTab === 'backtest' ? (
                 <p className="text-[11px] text-slate-400 mt-1 font-mono leading-none">
                   D+1 ~ D+3 勝率回測
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-400 mt-1 font-mono leading-none">
+                  早盤 SOP 與免責聲明
                 </p>
               )}
             </div>
@@ -316,14 +321,16 @@ export default function App() {
               </div>
             )}
           </>
-        ) : (
+        ) : activeTab === 'backtest' ? (
           <BacktestView picks={allPicks} />
+        ) : (
+          <GuideView />
         )}
       </main>
 
-      {/* Bottom Fixed iOS-style Navigation Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 bg-surface/95 backdrop-blur-lg border-t border-slate-800/90 safe-bottom">
-        <div className="max-w-md mx-auto grid grid-cols-2">
+      {/* Bottom Fixed iOS-style Navigation Bar (solid bg-surface for crisp Retina rendering) */}
+      <nav className="fixed bottom-0 left-0 right-0 z-30 bg-surface border-t border-slate-800/90 safe-bottom">
+        <div className="max-w-md mx-auto grid grid-cols-3">
           <button
             type="button"
             onClick={() => setActiveTab('today')}
@@ -344,6 +351,17 @@ export default function App() {
           >
             <BarChart3 className="w-5 h-5" />
             <span className="text-[11px] font-semibold">勝率回測</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('guide')}
+            className={`flex flex-col items-center justify-center py-2.5 gap-1 transition-colors ${
+              activeTab === 'guide' ? 'text-emerald-400' : 'text-slate-400'
+            }`}
+          >
+            <BookOpen className="w-5 h-5" />
+            <span className="text-[11px] font-semibold">操作指南</span>
           </button>
         </div>
       </nav>

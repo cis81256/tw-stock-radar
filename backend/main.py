@@ -27,7 +27,7 @@ from fetcher import (  # noqa: E402
     fetch_institutional_flow,
     fetch_us_overnight_context,
 )
-from news import fetch_news_for_picks  # noqa: E402
+from news import fetch_news_items_for_picks  # noqa: E402
 from screener import prefilter_candidates, screen_stocks  # noqa: E402
 
 logging.basicConfig(
@@ -65,9 +65,10 @@ def run_post_market() -> None:
         logger.warning("Screener returned 0 picks; skipping LLM call.")
         return
 
-    # Step 4: Fetch Google News RSS titles (max 2 per ticker, no body)
+    # Step 4: Fetch Google News RSS titles + URLs (max 2 per ticker, no body)
     logger.info("=== [4/5] Fetching Google News RSS headlines ===")
-    news_map = fetch_news_for_picks(screened, max_items=2)
+    news_items_map = fetch_news_items_for_picks(screened, max_items=2)
+    news_map = {t: [it["title"] for it in items] for t, items in news_items_map.items()}
 
     # Step 5: Single Gemini Structured Output call & replace-upsert to Supabase
     logger.info("=== [5/5] Calling Gemini Structured Output & writing to Supabase ===")
@@ -99,6 +100,9 @@ def run_post_market() -> None:
             else f"量比{item['metrics']['vol_ratio']}x，成交值{item['metrics']['turnover_yi']}億"
         )
 
+        metrics_with_news = dict(item["metrics"])
+        metrics_with_news["news_items"] = news_items_map.get(t, [])
+
         rows.append(
             {
                 "target_trade_date": target_date,
@@ -111,7 +115,7 @@ def run_post_market() -> None:
                 "entry_zone": entry_zone,
                 "take_profit_price": tp,
                 "stop_loss_price": sl,
-                "metrics_json": item["metrics"],
+                "metrics_json": metrics_with_news,
                 "news_titles": news_map.get(t, []),
                 "ai_summary": ai_summary,
                 "market_context": market_context,
@@ -183,9 +187,10 @@ def run_pre_market() -> None:
     logger.info("US overnight context: %s", us_context)
 
     logger.info("=== [3/4] Fetching overnight Google News RSS ===")
-    news_map = fetch_news_for_picks(
+    news_items_map = fetch_news_items_for_picks(
         [{"ticker": r["ticker"], "name": r["name"]} for r in post_picks], max_items=2
     )
+    news_map = {t: [it["title"] for it in items] for t, items in news_items_map.items()}
 
     logger.info("=== [4/4] Calibrating via single Gemini call & upserting 0810_PRE ===")
     market_context, ai_map = analyze_pre_market(post_picks, us_context, news_map)
@@ -196,6 +201,8 @@ def run_pre_market() -> None:
         ai = ai_map.get(t)
         metrics = dict(r.get("metrics_json") or {})
         metrics["us_overnight"] = us_context
+        if news_items_map.get(t):
+            metrics["news_items"] = news_items_map[t]
 
         rows.append(
             {

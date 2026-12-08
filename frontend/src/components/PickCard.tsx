@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   Newspaper,
   Sparkles,
   TrendingDown,
@@ -190,20 +191,42 @@ export function PickCard({ pick }: PickCardProps) {
             />
           </div>
 
-          {/* News Headlines */}
-          {pick.news_titles && pick.news_titles.length > 0 && (
+          {/* News Headlines with External Browser Links */}
+          {((m.news_items && m.news_items.length > 0) ||
+            (pick.news_titles && pick.news_titles.length > 0)) && (
             <div className="space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
                 <Newspaper className="w-3.5 h-3.5" />
-                近期焦點新聞
+                近期焦點新聞（點擊外部開啟）
               </div>
-              <ul className="space-y-1">
-                {pick.news_titles.map((title, idx) => (
-                  <li
-                    key={idx}
-                    className="rounded-lg bg-slate-900/80 px-2.5 py-1.5 text-[11px] text-slate-300 leading-snug border border-slate-800/60"
-                  >
-                    • {title}
+              <ul className="space-y-1.5">
+                {(m.news_items && m.news_items.length > 0
+                  ? m.news_items
+                  : (pick.news_titles || []).map((title) => ({
+                      title,
+                      url: `https://news.google.com/search?q=${encodeURIComponent(
+                        `${pick.ticker} ${pick.name} ${title}`
+                      )}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`,
+                    }))
+                ).map((item, idx) => (
+                  <li key={idx}>
+                    <a
+                      href={
+                        item.url ||
+                        `https://news.google.com/search?q=${encodeURIComponent(
+                          `${pick.ticker} ${pick.name} ${item.title}`
+                        )}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-start justify-between gap-2 rounded-lg bg-slate-900/90 px-2.5 py-2 text-[11px] text-sky-300 hover:text-sky-200 leading-snug border border-slate-800/70 active:bg-slate-800 transition-colors"
+                    >
+                      <span className="underline decoration-sky-400/40 underline-offset-2">
+                        {item.title}
+                      </span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0 mt-0.5 text-slate-400" />
+                    </a>
                   </li>
                 ))}
               </ul>

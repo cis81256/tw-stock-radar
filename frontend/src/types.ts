@@ -8,6 +8,11 @@ export interface UsQuote {
   change_pct: number;
 }
 
+export interface NewsItem {
+  title: string;
+  url: string;
+}
+
 export interface PickMetrics {
   price_band?: 'UNDER_100' | 'RANGE_100_140' | string;
   quote_date?: string;
@@ -32,6 +37,7 @@ export interface PickMetrics {
   trust_ratio_pct?: number;
   tier?: string;
   us_overnight?: Record<string, UsQuote>;
+  news_items?: NewsItem[];
 }
 
 export interface DailyPick {
