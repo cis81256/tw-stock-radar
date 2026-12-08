@@ -4,11 +4,30 @@ import { BacktestView } from './components/BacktestView';
 import { GuideView } from './components/GuideView';
 import { PickCard } from './components/PickCard';
 import { supabase } from './lib/supabase';
-import type { DailyPick, DirectionType, SessionType } from './types';
+import type { DailyPick, DirectionType, LiveQuote, SessionType } from './types';
 
 type TabType = 'today' | 'backtest' | 'guide';
 type DirectionFilter = 'ALL' | DirectionType;
 type PriceBandFilter = 'ALL' | 'RANGE_100_140' | 'UNDER_100';
+
+const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
+
+function isTwMarketHours(): boolean {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Taipei',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const wk = parts.find((p) => p.type === 'weekday')?.value || '';
+  if (wk === 'Sat' || wk === 'Sun') return false;
+  const hh = Number(parts.find((p) => p.type === 'hour')?.value || '0');
+  const mm = Number(parts.find((p) => p.type === 'minute')?.value || '0');
+  const mins = hh * 60 + mm;
+  return mins >= 8 * 60 + 55 && mins <= 13 * 60 + 35;
+}
 
 function getPriceBand(p: DailyPick): 'RANGE_100_140' | 'UNDER_100' | 'OTHER' {
   const tag = p.metrics_json?.price_band;
@@ -41,8 +60,28 @@ export default function App() {
   const [dirFilter, setDirFilter] = useState<DirectionFilter>('ALL');
   const [priceBandFilter, setPriceBandFilter] = useState<PriceBandFilter>('ALL');
   const [allPicks, setAllPicks] = useState<DailyPick[]>([]);
+  const [liveQuotes, setLiveQuotes] = useState<Record<string, LiveQuote>>({});
+  const [quotesLoading, setQuotesLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const fetchLiveQuotes = useCallback(async (tickers: string[]) => {
+    if (!SUPABASE_URL || tickers.length === 0) return;
+    setQuotesLoading(true);
+    try {
+      const qs = encodeURIComponent(tickers.join(','));
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/live-quotes?tickers=${qs}`);
+      if (!resp.ok) return;
+      const json = await resp.json();
+      if (json?.quotes && typeof json.quotes === 'object') {
+        setLiveQuotes((prev) => ({ ...prev, ...json.quotes }));
+      }
+    } catch {
+      // Keep previous quotes silently on transient network blip
+    } finally {
+      setQuotesLoading(false);
+    }
+  }, []);
 
   const fetchPicks = useCallback(async () => {
     setLoading(true);
@@ -100,6 +139,35 @@ export default function App() {
       picks,
     };
   }, [allPicks, session]);
+
+  const latestTickersKey = useMemo(
+    () =>
+      Array.from(new Set(latestSessionData.picks.map((p) => p.ticker)))
+        .sort()
+        .join(','),
+    [latestSessionData.picks]
+  );
+
+  // Fetch live quotes + sparklines whenever active tickers change; auto-refresh every 20s during TW trading hours
+  useEffect(() => {
+    if (!latestTickersKey) return;
+    const tickers = latestTickersKey.split(',');
+    fetchLiveQuotes(tickers);
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && isTwMarketHours()) {
+        fetchLiveQuotes(tickers);
+      }
+    }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [latestTickersKey, fetchLiveQuotes]);
+
+  const handleManualRefresh = useCallback(() => {
+    fetchPicks();
+    if (latestTickersKey) {
+      fetchLiveQuotes(latestTickersKey.split(','));
+    }
+  }, [fetchPicks, fetchLiveQuotes, latestTickersKey]);
 
   const band100To140Count = latestSessionData.picks.filter(
     (p) => getPriceBand(p) === 'RANGE_100_140'
@@ -163,12 +231,12 @@ export default function App() {
 
           <button
             type="button"
-            onClick={fetchPicks}
-            disabled={loading}
+            onClick={handleManualRefresh}
+            disabled={loading || quotesLoading}
             aria-label="重新整理"
             className="w-9 h-9 rounded-xl bg-surface border border-slate-800 flex items-center justify-center text-slate-300 active:scale-95 transition-transform disabled:opacity-50 shrink-0"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${loading || quotesLoading ? 'animate-spin' : ''}`} />
           </button>
         </div>
 
@@ -316,7 +384,7 @@ export default function App() {
             ) : (
               <div className="space-y-3">
                 {filteredPicks.map((pick) => (
-                  <PickCard key={pick.id} pick={pick} />
+                  <PickCard key={pick.id} pick={pick} liveQuote={liveQuotes[pick.ticker]} />
                 ))}
               </div>
             )}

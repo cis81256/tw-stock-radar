@@ -13,6 +13,17 @@ export interface NewsItem {
   url: string;
 }
 
+export interface LiveQuote {
+  ticker: string;
+  price: number;
+  prevClose: number;
+  change: number;
+  changePct: number;
+  sparkline: number[];
+  marketTime: number | null;
+  source: 'twse' | 'yahoo';
+}
+
 export interface PickMetrics {
   price_band?: 'UNDER_100' | 'RANGE_100_140' | string;
   quote_date?: string;

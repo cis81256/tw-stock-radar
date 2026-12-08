@@ -9,10 +9,12 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import type { DailyPick } from '../types';
+import type { DailyPick, LiveQuote } from '../types';
+import { Sparkline } from './Sparkline';
 
 interface PickCardProps {
   pick: DailyPick;
+  liveQuote?: LiveQuote;
 }
 
 function calcPctDiff(target: number, ref: number, direction: 'LONG' | 'SHORT'): number {
@@ -25,7 +27,7 @@ function fmtPrice(val: number): string {
   return Number(val).toFixed(val >= 100 ? 1 : 2);
 }
 
-export function PickCard({ pick }: PickCardProps) {
+export function PickCard({ pick, liveQuote }: PickCardProps) {
   const [expanded, setExpanded] = useState(false);
   const isLong = pick.direction === 'LONG';
   const ref = Number(pick.ref_price);
@@ -36,16 +38,24 @@ export function PickCard({ pick }: PickCardProps) {
   const slPct = calcPctDiff(sl, ref, pick.direction);
   const m = pick.metrics_json || {};
 
+  const hasLive = Boolean(liveQuote && liveQuote.price > 0);
+  const livePrice = liveQuote?.price ?? ref;
+  const livePct = liveQuote?.changePct ?? m.change_pct ?? 0;
+  const isPriceUp = livePct >= 0;
+
+  const hitTpNow = hasLive && (isLong ? livePrice >= tp : livePrice <= tp);
+  const hitSlNow = hasLive && (isLong ? livePrice <= sl : livePrice >= sl);
+
   return (
     <article
       onClick={() => setExpanded((prev) => !prev)}
       className="rounded-2xl border border-slate-800/90 bg-surface/95 p-3.5 shadow-lg shadow-black/25 active:scale-[0.99] transition-transform cursor-pointer select-none"
     >
-      {/* Top Row: Ticker + Name + Direction Badge + Ref Price */}
+      {/* Top Row: Ticker + Name + Sparkline + Live Price */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span
-            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold tracking-wide ${
+            className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold tracking-wide shrink-0 ${
               isLong
                 ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                 : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
@@ -54,19 +64,57 @@ export function PickCard({ pick }: PickCardProps) {
             {isLong ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
             {isLong ? '做多' : '做空'}
           </span>
-          <span className="font-mono text-base font-bold text-white tracking-tight">
-            {pick.ticker}
-          </span>
-          <span className="text-sm font-medium text-slate-200 truncate">{pick.name}</span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-mono text-base font-bold text-white tracking-tight leading-none">
+                {pick.ticker}
+              </span>
+              <span className="text-sm font-medium text-slate-200 truncate leading-none">
+                {pick.name}
+              </span>
+            </div>
+            {hitTpNow ? (
+              <span className="inline-block mt-1 rounded bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300">
+                現價已達 TP
+              </span>
+            ) : hitSlNow ? (
+              <span className="inline-block mt-1 rounded bg-rose-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-rose-300">
+                現價觸及 SL
+              </span>
+            ) : null}
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          {liveQuote && liveQuote.sparkline.length >= 2 && (
+            <Sparkline
+              data={liveQuote.sparkline}
+              prevClose={liveQuote.prevClose}
+              isUp={isPriceUp}
+              width={64}
+              height={26}
+            />
+          )}
+
           <div className="text-right">
-            <span className="text-[11px] text-slate-400 mr-1">參考</span>
-            <span className="font-mono text-sm font-semibold text-slate-100 tabular-nums">
-              {fmtPrice(ref)}
-            </span>
+            <div className="font-mono text-sm font-bold text-white tabular-nums leading-none">
+              {fmtPrice(livePrice)}
+            </div>
+            <div
+              className={`mt-1 font-mono text-[10px] font-semibold tabular-nums leading-none ${
+                hasLive
+                  ? isPriceUp
+                    ? 'text-emerald-400'
+                    : 'text-rose-400'
+                  : 'text-slate-400'
+              }`}
+            >
+              {hasLive
+                ? `${livePct > 0 ? '+' : ''}${livePct.toFixed(2)}%`
+                : `參考 ${fmtPrice(ref)}`}
+            </div>
           </div>
+
           {expanded ? (
             <ChevronUp className="w-4 h-4 text-slate-400" />
           ) : (
