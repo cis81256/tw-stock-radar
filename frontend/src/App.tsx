@@ -314,9 +314,9 @@ export default function App() {
                     className={`flex-1 rounded-full py-1 text-xs font-medium border transition-colors ${
                       active
                         ? item.key === 'LONG'
-                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                          : item.key === 'SHORT'
                           ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                          : item.key === 'SHORT'
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                           : 'bg-slate-700/80 border-slate-600 text-white'
                         : 'bg-surface border-slate-800 text-slate-400'
                     }`}
@@ -360,8 +360,8 @@ export default function App() {
                           key={label}
                           className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${
                             pos
-                              ? 'bg-emerald-500/15 text-emerald-400'
-                              : 'bg-rose-500/15 text-rose-400'
+                              ? 'bg-rose-500/15 text-rose-400'
+                              : 'bg-emerald-500/15 text-emerald-400'
                           }`}
                         >
                           {label} {pos ? '+' : ''}

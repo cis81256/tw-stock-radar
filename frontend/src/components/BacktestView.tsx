@@ -14,8 +14,8 @@ function fmtRet(v: number | null): string {
 function retColor(v: number | null): string {
   if (v === null || v === undefined) return 'text-slate-500';
   const n = Number(v);
-  if (n > 0) return 'text-emerald-400';
-  if (n < 0) return 'text-rose-400';
+  if (n > 0) return 'text-rose-400';
+  if (n < 0) return 'text-emerald-400';
   return 'text-slate-300';
 }
 
@@ -40,11 +40,11 @@ export function BacktestView({ picks }: BacktestViewProps) {
 
   return (
     <div className="space-y-4">
-      {/* KPI Summary Cards */}
+      {/* KPI Summary Cards (Taiwan convention: red = profit/up, green = loss/down) */}
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="rounded-2xl border border-emerald-500/20 bg-surface p-3">
+        <div className="rounded-2xl border border-rose-500/20 bg-surface p-3">
           <div className="text-[11px] text-slate-400">歷史達標率</div>
-          <div className="mt-1 font-mono text-xl font-bold text-emerald-400 tabular-nums">
+          <div className="mt-1 font-mono text-xl font-bold text-rose-400 tabular-nums">
             {tpRate !== null ? `${tpRate.toFixed(1)}%` : '—'}
           </div>
           <div className="mt-0.5 text-[10px] text-slate-500">
@@ -52,9 +52,9 @@ export function BacktestView({ picks }: BacktestViewProps) {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-rose-500/20 bg-surface p-3">
+        <div className="rounded-2xl border border-emerald-500/20 bg-surface p-3">
           <div className="text-[11px] text-slate-400">歷史停損率</div>
-          <div className="mt-1 font-mono text-xl font-bold text-rose-400 tabular-nums">
+          <div className="mt-1 font-mono text-xl font-bold text-emerald-400 tabular-nums">
             {slRate !== null ? `${slRate.toFixed(1)}%` : '—'}
           </div>
           <div className="mt-0.5 text-[10px] text-slate-500">
@@ -69,8 +69,8 @@ export function BacktestView({ picks }: BacktestViewProps) {
               avgD1 === null
                 ? 'text-slate-400'
                 : avgD1 >= 0
-                ? 'text-emerald-400'
-                : 'text-rose-400'
+                ? 'text-rose-400'
+                : 'text-emerald-400'
             }`}
           >
             {avgD1 !== null ? `${avgD1 >= 0 ? '+' : ''}${avgD1.toFixed(2)}%` : '—'}
@@ -107,8 +107,8 @@ export function BacktestView({ picks }: BacktestViewProps) {
                     <span
                       className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${
                         isLong
-                          ? 'bg-emerald-500/15 text-emerald-400'
-                          : 'bg-rose-500/15 text-rose-400'
+                          ? 'bg-rose-500/15 text-rose-400'
+                          : 'bg-emerald-500/15 text-emerald-400'
                       }`}
                     >
                       {isLong ? (
@@ -165,13 +165,13 @@ export function BacktestView({ picks }: BacktestViewProps) {
 
                   <div className="flex items-center gap-1.5">
                     {p.hit_take_profit && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
                         <CheckCircle2 className="w-3 h-3" />
                         達標
                       </span>
                     )}
                     {p.hit_stop_loss && (
-                      <span className="inline-flex items-center gap-0.5 rounded-md bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-rose-400">
+                      <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
                         <ShieldAlert className="w-3 h-3" />
                         停損
                       </span>

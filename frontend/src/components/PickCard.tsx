@@ -57,8 +57,8 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
           <span
             className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-bold tracking-wide shrink-0 ${
               isLong
-                ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
             }`}
           >
             {isLong ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
@@ -74,11 +74,11 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
               </span>
             </div>
             {hitTpNow ? (
-              <span className="inline-block mt-1 rounded bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300">
+              <span className="inline-block mt-1 rounded bg-rose-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-rose-300">
                 現價已達 TP
               </span>
             ) : hitSlNow ? (
-              <span className="inline-block mt-1 rounded bg-rose-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-rose-300">
+              <span className="inline-block mt-1 rounded bg-emerald-500/20 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-300">
                 現價觸及 SL
               </span>
             ) : null}
@@ -104,8 +104,8 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
               className={`mt-1 font-mono text-[10px] font-semibold tabular-nums leading-none ${
                 hasLive
                   ? isPriceUp
-                    ? 'text-emerald-400'
-                    : 'text-rose-400'
+                    ? 'text-rose-400'
+                    : 'text-emerald-400'
                   : 'text-slate-400'
               }`}
             >
@@ -133,8 +133,8 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
         </div>
 
         <div className="border-l border-slate-800 pl-2">
-          <div className="text-[10px] text-emerald-400/80">獲利點 TP</div>
-          <div className="mt-0.5 font-mono text-xs font-bold text-emerald-400 tabular-nums">
+          <div className="text-[10px] text-rose-400/80">獲利點 TP</div>
+          <div className="mt-0.5 font-mono text-xs font-bold text-rose-400 tabular-nums">
             {fmtPrice(tp)}{' '}
             <span className="text-[10px] font-medium">
               ({tpPct >= 0 ? '+' : ''}
@@ -144,8 +144,8 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
         </div>
 
         <div className="border-l border-slate-800 pl-2">
-          <div className="text-[10px] text-rose-400/80">停損點 SL</div>
-          <div className="mt-0.5 font-mono text-xs font-bold text-rose-400 tabular-nums">
+          <div className="text-[10px] text-emerald-400/80">停損點 SL</div>
+          <div className="mt-0.5 font-mono text-xs font-bold text-emerald-400 tabular-nums">
             {fmtPrice(sl)}{' '}
             <span className="text-[10px] font-medium">
               ({slPct >= 0 ? '+' : ''}
@@ -200,9 +200,9 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
               accent={
                 m.foreign_ratio_pct != null
                   ? m.foreign_ratio_pct > 0
-                    ? 'text-emerald-400'
-                    : m.foreign_ratio_pct < 0
                     ? 'text-rose-400'
+                    : m.foreign_ratio_pct < 0
+                    ? 'text-emerald-400'
                     : undefined
                   : undefined
               }
@@ -213,9 +213,9 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
               accent={
                 m.trust_ratio_pct != null
                   ? m.trust_ratio_pct > 0
-                    ? 'text-emerald-400'
-                    : m.trust_ratio_pct < 0
                     ? 'text-rose-400'
+                    : m.trust_ratio_pct < 0
+                    ? 'text-emerald-400'
                     : undefined
                   : undefined
               }

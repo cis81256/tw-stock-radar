@@ -41,7 +41,8 @@ export function Sparkline({
   const lastY = toY(data[data.length - 1]);
   const areaPoints = `2,${height} ${points} ${lastX.toFixed(1)},${height}`;
 
-  const strokeColor = isUp ? '#34d399' : '#fb7185';
+  // Taiwan stock convention: Red = Up, Green = Down
+  const strokeColor = isUp ? '#fb7185' : '#34d399';
   const refY = prevClose && prevClose > 0 ? toY(prevClose) : null;
 
   return (
