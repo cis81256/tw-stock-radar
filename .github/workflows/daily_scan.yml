@@ -2,10 +2,10 @@ name: Daily TW Stock Radar Scan
 
 on:
   schedule:
-    # UTC 00:00 Mon-Fri = Taiwan 08:00 (pre-market calibration before 08:10)
-    - cron: '0 0 * * 1-5'
-    # UTC 07:30 Mon-Fri = Taiwan 15:30 (post-market initial screening)
-    - cron: '30 7 * * 1-5'
+    # UTC 23:52 Sun-Thu = Taiwan 07:52 Mon-Fri (avoids UTC 00:00 peak drops, finishes before 08:10)
+    - cron: '52 23 * * 0-4'
+    # UTC 07:37 Mon-Fri = Taiwan 15:37 Mon-Fri (off-peak minute after 15:15 TWSE T86 release)
+    - cron: '37 7 * * 1-5'
   workflow_dispatch:
     inputs:
       mode:
@@ -41,7 +41,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "mode=${{ inputs.mode }}" >> "$GITHUB_OUTPUT"
-          elif [ "${{ github.event.schedule }}" = "0 0 * * 1-5" ]; then
+          elif [ "${{ github.event.schedule }}" = "52 23 * * 0-4" ]; then
             echo "mode=pre_market" >> "$GITHUB_OUTPUT"
           else
             echo "mode=post_market" >> "$GITHUB_OUTPUT"

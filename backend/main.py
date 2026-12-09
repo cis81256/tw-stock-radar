@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from datetime import date
 from pathlib import Path
 
 # Ensure sibling imports work whether invoked as `python backend/main.py` or `python -m backend.main`
@@ -74,7 +75,13 @@ def run_post_market() -> None:
     logger.info("=== [5/5] Calling Gemini Structured Output & writing to Supabase ===")
     market_context, ai_map = analyze_post_market(screened, news_map)
     now_dt = now_tw()
-    target_date = next_trading_date(now_dt.date()).isoformat()
+    # Derive target_trade_date from actual TWSE quote_date so delayed CI runs never skip a trading day
+    raw_quote_date = next(
+        (item["metrics"].get("quote_date") for item in screened if item["metrics"].get("quote_date")),
+        None,
+    )
+    base_date = date.fromisoformat(raw_quote_date) if raw_quote_date else now_dt.date()
+    target_date = next_trading_date(base_date).isoformat()
     updated_iso = now_dt.isoformat()
 
     rows = []
