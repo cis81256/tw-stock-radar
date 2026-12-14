@@ -226,12 +226,12 @@ export function PickCard({ pick, liveQuote }: PickCardProps) {
             <MetricPill
               label="價位族群"
               value={
-                m.price_band === 'RANGE_100_140'
-                  ? '100-140元'
-                  : m.price_band === 'UNDER_100'
-                  ? '100元以下'
-                  : ref >= 100 && ref <= 140
-                  ? '100-140元'
+                ref >= 300 && ref <= 400
+                  ? '300-400元'
+                  : ref >= 200 && ref < 300
+                  ? '200-300元'
+                  : ref >= 100 && ref < 200
+                  ? '100-200元'
                   : ref < 100
                   ? '100元以下'
                   : '其他'

@@ -69,26 +69,36 @@ export function GuideView() {
       <section className="rounded-2xl border border-slate-800/90 bg-surface p-4 space-y-2.5">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <Filter className="w-4 h-4 text-amber-400" />
-          系統選股與流動性標準
+          系統選股與流動性標準（上限 400 元）
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-canvas border border-slate-800 p-2.5">
-            <div className="text-[11px] font-semibold text-amber-300">100-140 元族群（10 檔）</div>
+            <div className="text-[11px] font-semibold text-sky-300">100 元以下（最多 5 檔）</div>
             <div className="mt-1 text-[11px] text-slate-300">
-              日成交量 ≥ 2,000 張<br />
-              日成交值 ≥ 2 億元
+              日量 ≥ 5,000 張｜成交值 ≥ 1 億
             </div>
           </div>
           <div className="rounded-xl bg-canvas border border-slate-800 p-2.5">
-            <div className="text-[11px] font-semibold text-sky-300">100 元以下族群（10 檔）</div>
+            <div className="text-[11px] font-semibold text-amber-300">100-200 元（最多 5 檔）</div>
             <div className="mt-1 text-[11px] text-slate-300">
-              日成交量 ≥ 5,000 張<br />
-              日成交值 ≥ 1 億元
+              日量 ≥ 2,000 張｜成交值 ≥ 2 億
+            </div>
+          </div>
+          <div className="rounded-xl bg-canvas border border-slate-800 p-2.5">
+            <div className="text-[11px] font-semibold text-indigo-300">200-300 元（最多 5 檔）</div>
+            <div className="mt-1 text-[11px] text-slate-300">
+              日量 ≥ 1,200 張｜成交值 ≥ 2.5 億
+            </div>
+          </div>
+          <div className="rounded-xl bg-canvas border border-slate-800 p-2.5">
+            <div className="text-[11px] font-semibold text-rose-300">300-400 元（最多 5 檔）</div>
+            <div className="mt-1 text-[11px] text-slate-300">
+              日量 ≥ 800 張｜成交值 ≥ 2.5 億
             </div>
           </div>
         </div>
         <p className="text-[11px] text-slate-400">
-          所有標的皆限定證交所可現股當沖名單，並以 ATR(14) 與 Pivot(R1/S1) 預先計算停利／停損基準（盈虧比 ≥ 1.5:1），盤後自動追蹤 D+1～D+3 績效。
+          所有標的皆限定證交所可現股當沖名單，做多排除乖離過大（5日乖離 ≤ 4.5%、RSI ≤ 70）以防隔日沖倒貨；停利限制於 2.5%～4.5%、停損 1.5%～2.5%（盈虧比 ≥ 1.5:1），盤後自動追蹤 D+1～D+3 績效。
         </p>
       </section>
 

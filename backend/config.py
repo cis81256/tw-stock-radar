@@ -20,26 +20,56 @@ SUPABASE_URL: str = os.getenv("SUPABASE_URL", "").strip()
 SUPABASE_SERVICE_KEY: str = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
 
-# Primary Gemini model (fast, ultra-low-cost Flash Lite) with Hydrogen fallback
+# Primary Gemini model (fast, ultra-low-cost Flash Lite) with fallbacks
 GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
 GEMINI_FALLBACK_MODEL: str = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-4-hydrogen").strip()
 
-# Research-backed Taiwan day-trading liquidity & price-band thresholds:
-# - Under 100 TWD: >= 5,000 lots AND >= 100M NTD (1億) daily turnover
-# - 100~140 TWD:   >= 2,000 lots AND >= 200M NTD (2億) daily turnover
-UNDER_100_MIN_PRICE = 15.0
-UNDER_100_MAX_PRICE = 100.0
-UNDER_100_MIN_VOLUME_LOTS = 5000
-UNDER_100_MIN_TURNOVER_NTD = 100_000_000
-
-RANGE_100_140_MIN_PRICE = 100.0
-RANGE_100_140_MAX_PRICE = 140.0
-RANGE_100_140_MIN_VOLUME_LOTS = 2000
-RANGE_100_140_MIN_TURNOVER_NTD = 200_000_000
+# 4 Price Bands (every 100 TWD up to 400 TWD) with liquidity thresholds:
+# (band_key, min_price_exclusive_or_inclusive, max_price, min_lots, min_turnover_ntd)
+PRICE_BANDS: list[dict[str, float | str]] = [
+    {
+        "key": "UNDER_100",
+        "label": "100元以下",
+        "min_price": 15.0,
+        "max_price": 100.0,  # 15 < close < 100
+        "min_lots": 5000,
+        "min_turnover_ntd": 100_000_000,  # >= 1億
+    },
+    {
+        "key": "RANGE_100_200",
+        "label": "100-200元",
+        "min_price": 100.0,
+        "max_price": 200.0,  # 100 <= close < 200
+        "min_lots": 2000,
+        "min_turnover_ntd": 200_000_000,  # >= 2億
+    },
+    {
+        "key": "RANGE_200_300",
+        "label": "200-300元",
+        "min_price": 200.0,
+        "max_price": 300.0,  # 200 <= close < 300
+        "min_lots": 1200,
+        "min_turnover_ntd": 250_000_000,  # >= 2.5億
+    },
+    {
+        "key": "RANGE_300_400",
+        "label": "300-400元",
+        "min_price": 300.0,
+        "max_price": 400.01,  # 300 <= close <= 400
+        "min_lots": 800,
+        "min_turnover_ntd": 250_000_000,  # >= 2.5億
+    },
+]
 
 MIN_AMPLITUDE_PCT = 2.5
-MIN_VOLUME_RATIO = 1.5
-PICKS_PER_PRICE_BAND = 10
+MIN_VOLUME_RATIO = 1.4
+PICKS_PER_PRICE_BAND = 5  # 4 bands x up to 5 = up to 20 high-conviction picks total
+MIN_PICKS_PER_BAND_FALLBACK = 3
+
+# Realistic intraday day-trade risk/reward bounds (calibrated from Dec 9-14 backtest)
+MIN_SL_PCT = 0.015  # 1.5%
+MAX_SL_PCT = 0.025  # 2.5%
+MAX_TP_PCT = 0.045  # 4.5%
 MIN_RR_RATIO = 1.5
 
 HTTP_HEADERS = {

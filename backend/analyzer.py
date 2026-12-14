@@ -13,6 +13,8 @@ from config import (
     GEMINI_API_KEY,
     GEMINI_FALLBACK_MODEL,
     GEMINI_MODEL,
+    MAX_SL_PCT,
+    MAX_TP_PCT,
     MIN_RR_RATIO,
     round_tw_tick,
 )
@@ -93,21 +95,25 @@ def _validate_levels(
     fallback_tp: float,
     fallback_sl: float,
 ) -> tuple[float, float]:
-    """Ensure TP/SL respect direction and minimum R:R >= 1.5; fallback to Python ATR/Pivot."""
+    """Ensure TP/SL respect direction, realistic intraday bounds (<=5% TP, <=3% SL), and R:R >= 1.5."""
     tp_r = round_tw_tick(tp, "up" if direction == "LONG" else "down")
     sl_r = round_tw_tick(sl, "down" if direction == "LONG" else "up")
 
     if direction == "LONG":
         if tp_r <= ref_price or sl_r >= ref_price:
             return fallback_tp, fallback_sl
+        tp_dist = (tp_r - ref_price) / ref_price
+        sl_dist = (ref_price - sl_r) / ref_price
         rr = (tp_r - ref_price) / max(ref_price - sl_r, 0.01)
-        if rr < MIN_RR_RATIO - 0.05:
+        if rr < MIN_RR_RATIO - 0.05 or tp_dist > MAX_TP_PCT + 0.006 or sl_dist > MAX_SL_PCT + 0.005:
             return fallback_tp, fallback_sl
     else:
         if tp_r >= ref_price or sl_r <= ref_price:
             return fallback_tp, fallback_sl
+        tp_dist = (ref_price - tp_r) / ref_price
+        sl_dist = (sl_r - ref_price) / ref_price
         rr = (ref_price - tp_r) / max(sl_r - ref_price, 0.01)
-        if rr < MIN_RR_RATIO - 0.05:
+        if rr < MIN_RR_RATIO - 0.05 or tp_dist > MAX_TP_PCT + 0.006 or sl_dist > MAX_SL_PCT + 0.005:
             return fallback_tp, fallback_sl
 
     return tp_r, sl_r

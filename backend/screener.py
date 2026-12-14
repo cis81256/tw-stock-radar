@@ -1,6 +1,8 @@
-"""0-Token technical & institutional screener with price-band liquidity buckets:
-- UNDER_100 (15 < price < 100): >= 5,000 lots & >= 1億 turnover -> top 10 picks
-- RANGE_100_140 (100 <= price <= 140): >= 2,000 lots & >= 2億 turnover -> top 10 picks
+"""0-Token technical & institutional screener calibrated from live backtest data:
+- 4 price bands up to 400 TWD: UNDER_100, RANGE_100_200, RANGE_200_300, RANGE_300_400
+- Realistic intraday TP (2.5%-4.5%) & SL (1.5%-2.5%) with R:R >= 1.5
+- Anti-chase LONG filter (bias_5d < 4.5%, RSI 50-70, change_pct 0.5%-6.5%, MA5 >= MA10)
+- Up to 5 high-conviction picks per band (max 20 total)
 """
 
 from __future__ import annotations
@@ -10,42 +12,45 @@ import math
 from typing import Any
 
 from config import (
+    MAX_SL_PCT,
+    MAX_TP_PCT,
     MIN_AMPLITUDE_PCT,
+    MIN_PICKS_PER_BAND_FALLBACK,
     MIN_RR_RATIO,
+    MIN_SL_PCT,
     MIN_VOLUME_RATIO,
     PICKS_PER_PRICE_BAND,
-    RANGE_100_140_MAX_PRICE,
-    RANGE_100_140_MIN_PRICE,
-    RANGE_100_140_MIN_TURNOVER_NTD,
-    RANGE_100_140_MIN_VOLUME_LOTS,
-    UNDER_100_MAX_PRICE,
-    UNDER_100_MIN_PRICE,
-    UNDER_100_MIN_TURNOVER_NTD,
-    UNDER_100_MIN_VOLUME_LOTS,
+    PRICE_BANDS,
     round_tw_tick,
 )
 
 logger = logging.getLogger(__name__)
 
+BAND_MAP: dict[str, dict[str, float | str]] = {str(b["key"]): b for b in PRICE_BANDS}
+BAND_ORDER: list[str] = ["RANGE_300_400", "RANGE_200_300", "RANGE_100_200", "UNDER_100"]
+
 
 def classify_price_band(price: float) -> str | None:
-    """Return price band identifier or None if outside target day-trade zones."""
-    if UNDER_100_MIN_PRICE < price < UNDER_100_MAX_PRICE:
+    """Return price band identifier (every 100 TWD up to 400 TWD) or None if outside range."""
+    if price <= 15.0 or price > 400.0:
+        return None
+    if price < 100.0:
         return "UNDER_100"
-    if RANGE_100_140_MIN_PRICE <= price <= RANGE_100_140_MAX_PRICE:
-        return "RANGE_100_140"
-    return None
+    if price < 200.0:
+        return "RANGE_100_200"
+    if price < 300.0:
+        return "RANGE_200_300"
+    return "RANGE_300_400"
 
 
 def passes_liquidity(q: dict[str, Any], band: str) -> bool:
-    """Check research-backed volume & turnover liquidity thresholds for the price band."""
+    """Check volume & turnover liquidity thresholds for the price band."""
+    cfg = BAND_MAP.get(band)
+    if not cfg:
+        return False
     vol_lots = float(q["volume_lots"])
     val_ntd = float(q.get("trade_value_ntd", 0))
-    if band == "UNDER_100":
-        return vol_lots >= UNDER_100_MIN_VOLUME_LOTS and val_ntd >= UNDER_100_MIN_TURNOVER_NTD
-    if band == "RANGE_100_140":
-        return vol_lots >= RANGE_100_140_MIN_VOLUME_LOTS and val_ntd >= RANGE_100_140_MIN_TURNOVER_NTD
-    return False
+    return vol_lots >= float(cfg["min_lots"]) and val_ntd >= float(cfg["min_turnover_ntd"])
 
 
 def _compute_rsi(closes: list[float], period: int = 6) -> float | None:
@@ -86,31 +91,42 @@ def _compute_atr(bars: list[dict[str, Any]], period: int = 14) -> float | None:
 def _compute_base_levels(
     direction: str, ref_price: float, atr14: float, r1: float, s1: float
 ) -> tuple[float, float, float]:
-    """Compute base Take-Profit & Stop-Loss using ATR(14) + Pivot(R1/S1) with R:R >= 1.5."""
-    min_risk = ref_price * 0.012
-    max_risk = ref_price * 0.04
+    """Compute realistic intraday TP (2.5%-4.5%) & SL (1.5%-2.5%) using ATR(14) + Pivot with R:R >= 1.5."""
+    min_risk = ref_price * MIN_SL_PCT
+    max_risk = ref_price * MAX_SL_PCT
+    max_reward = ref_price * MAX_TP_PCT
 
     if direction == "LONG":
-        raw_sl = max(s1, ref_price - atr14) if s1 < ref_price else ref_price - atr14
+        atr_sl = ref_price - 0.55 * atr14
+        raw_sl = max(s1, atr_sl) if s1 < ref_price else atr_sl
         sl = min(ref_price - min_risk, max(ref_price - max_risk, raw_sl))
         sl = round_tw_tick(sl, "down")
         if sl >= ref_price:
-            sl = round_tw_tick(ref_price * 0.985, "down")
+            sl = round_tw_tick(ref_price * (1.0 - MIN_SL_PCT), "down")
         risk = ref_price - sl
-        raw_tp = max(r1, ref_price + 1.5 * atr14, ref_price + MIN_RR_RATIO * risk)
+
+        atr_tp = ref_price + 0.9 * atr14
+        pivot_tp = r1 if r1 > ref_price else atr_tp
+        raw_tp = min(ref_price + max_reward, max(ref_price + MIN_RR_RATIO * risk, min(atr_tp, pivot_tp)))
+        raw_tp = max(raw_tp, ref_price + MIN_RR_RATIO * risk)
         tp = round_tw_tick(raw_tp, "up")
         while (tp - ref_price) / max(risk, 0.01) < MIN_RR_RATIO:
             tp = round_tw_tick(tp + 0.05, "up")
         rr = round((tp - ref_price) / max(risk, 0.01), 2)
     else:
-        raw_sl = min(r1, ref_price + atr14) if r1 > ref_price else ref_price + atr14
+        atr_sl = ref_price + 0.55 * atr14
+        raw_sl = min(r1, atr_sl) if r1 > ref_price else atr_sl
         sl = max(ref_price + min_risk, min(ref_price + max_risk, raw_sl))
         sl = round_tw_tick(sl, "up")
         if sl <= ref_price:
-            sl = round_tw_tick(ref_price * 1.015, "up")
+            sl = round_tw_tick(ref_price * (1.0 + MIN_SL_PCT), "up")
         risk = sl - ref_price
-        raw_tp = min(s1, ref_price - 1.5 * atr14, ref_price - MIN_RR_RATIO * risk)
-        tp = round_tw_tick(max(raw_tp, ref_price * 0.9), "down")
+
+        atr_tp = ref_price - 0.9 * atr14
+        pivot_tp = s1 if s1 < ref_price else atr_tp
+        raw_tp = max(ref_price - max_reward, min(ref_price - MIN_RR_RATIO * risk, max(atr_tp, pivot_tp)))
+        raw_tp = min(raw_tp, ref_price - MIN_RR_RATIO * risk)
+        tp = round_tw_tick(max(raw_tp, ref_price * 0.92), "down")
         while (ref_price - tp) / max(risk, 0.01) < MIN_RR_RATIO:
             tp = round_tw_tick(tp - 0.05, "down")
         rr = round((ref_price - tp) / max(risk, 0.01), 2)
@@ -123,34 +139,36 @@ def prefilter_candidates(
     whitelist: set[str],
     inst_flow: dict[str, dict[str, float]],
 ) -> list[str]:
-    """Fast first-pass filter by price band, liquidity (volume + turnover), and amplitude."""
-    under_100: list[str] = []
-    range_100_140: list[str] = []
+    """Fast first-pass filter by 4 price bands (<=400), liquidity, and intraday amplitude."""
+    per_band: dict[str, list[str]] = {b: [] for b in BAND_ORDER}
 
     for code, q in quotes.items():
         if whitelist and code not in whitelist:
             continue
         band = classify_price_band(float(q["close"]))
-        if not band:
-            continue
-        if not passes_liquidity(q, band):
+        if not band or not passes_liquidity(q, band):
             continue
         if float(q["amplitude_pct"]) < 1.8:
             continue
-        if band == "UNDER_100":
-            under_100.append(code)
-        else:
-            range_100_140.append(code)
+        per_band[band].append(code)
 
-    # Cap download list to most liquid candidates if unusually huge
-    under_100.sort(key=lambda c: quotes[c]["trade_value_ntd"], reverse=True)
-    range_100_140.sort(key=lambda c: quotes[c]["trade_value_ntd"], reverse=True)
-    candidates = under_100[:100] + range_100_140[:60]
+    candidates: list[str] = []
+    caps = {
+        "UNDER_100": 70,
+        "RANGE_100_200": 50,
+        "RANGE_200_300": 35,
+        "RANGE_300_400": 25,
+    }
+    for b in BAND_ORDER:
+        per_band[b].sort(key=lambda c: quotes[c]["trade_value_ntd"], reverse=True)
+        candidates.extend(per_band[b][: caps[b]])
 
     logger.info(
-        "Pre-filtered liquid candidates: UNDER_100=%d, RANGE_100_140=%d (downloading %d).",
-        len(under_100),
-        len(range_100_140),
+        "Pre-filtered liquid candidates: 300-400=%d, 200-300=%d, 100-200=%d, <100=%d (downloading %d).",
+        len(per_band["RANGE_300_400"]),
+        len(per_band["RANGE_200_300"]),
+        len(per_band["RANGE_100_200"]),
+        len(per_band["UNDER_100"]),
         len(candidates),
     )
     return candidates
@@ -161,11 +179,9 @@ def screen_stocks(
     inst_flow: dict[str, dict[str, float]],
     hist_map: dict[str, list[dict[str, Any]]],
 ) -> list[dict[str, Any]]:
-    """Run 0-token LONG & SHORT screening and pick up to 10 UNDER_100 + 10 RANGE_100_140."""
-    # Per-band tiered pools: tier1 (strict), tier2 (moderate), tier3 (high-liquidity momentum fallback)
+    """Run calibrated 0-token LONG & SHORT screening across 4 price bands up to 400 TWD."""
     pools: dict[str, dict[str, list[dict[str, Any]]]] = {
-        "UNDER_100": {"strict": [], "moderate": [], "liquid": []},
-        "RANGE_100_140": {"strict": [], "moderate": [], "liquid": []},
+        b: {"strict": [], "moderate": [], "quality": []} for b in BAND_ORDER
     }
 
     for code, bars in hist_map.items():
@@ -184,6 +200,7 @@ def screen_stocks(
         open_p = float(q["open"])
         high_p = float(q["high"])
         low_p = float(q["low"])
+        chg_pct = float(q["change_pct"])
         vol_lots = float(q["volume_lots"])
         turnover_yi = float(q.get("turnover_yi", 0.0))
         amp_pct = float(q["amplitude_pct"])
@@ -226,12 +243,12 @@ def screen_stocks(
         def build_item(direction: str, tier: str) -> dict[str, Any]:
             tp, sl, rr = _compute_base_levels(direction, ref_price, atr14, r1, s1)
             inst_strength = (
-                max(foreign_ratio, trust_ratio)
+                max(foreign_ratio, trust_ratio * 1.3)
                 if direction == "LONG"
-                else abs(min(foreign_ratio, trust_ratio))
+                else abs(min(foreign_ratio, trust_ratio * 1.3))
             )
-            liq_bonus = math.log10(max(turnover_yi, 0.5) + 1.0) * 1.2
-            score = round(vol_ratio * 1.4 + inst_strength * 0.35 + amp_pct * 0.25 + liq_bonus, 3)
+            liq_bonus = math.log10(max(turnover_yi, 0.5) + 1.0) * 1.1
+            score = round(vol_ratio * 1.3 + inst_strength * 0.4 + amp_pct * 0.2 + liq_bonus, 3)
             return {
                 "ticker": code,
                 "name": q["name"],
@@ -245,7 +262,7 @@ def screen_stocks(
                     "price_band": band,
                     "quote_date": q.get("quote_date"),
                     "close": round(ref_price, 2),
-                    "change_pct": q["change_pct"],
+                    "change_pct": chg_pct,
                     "volume_lots": int(round(vol_lots)),
                     "turnover_yi": turnover_yi,
                     "vol_ratio": vol_ratio,
@@ -270,20 +287,23 @@ def screen_stocks(
                 },
             }
 
-        # Tier 1: Strict signal
-        if amp_pct > MIN_AMPLITUDE_PCT and vol_ratio > MIN_VOLUME_RATIO:
+        # Tier 1: Strict signal (anti-chase LONG + high-conviction SHORT)
+        if amp_pct >= MIN_AMPLITUDE_PCT and vol_ratio >= MIN_VOLUME_RATIO:
             is_strict_long = (
                 ref_price > ma5
-                and bias_5d < 7.0
-                and 55.0 <= rsi6 <= 78.0
-                and close_pos >= 0.70
-                and (foreign_ratio > 3.0 or trust_ratio > 3.0)
+                and ma5 >= ma10 * 0.995
+                and 0.0 < bias_5d <= 4.5
+                and 0.5 <= chg_pct <= 6.5
+                and 50.0 <= rsi6 <= 70.0
+                and close_pos >= 0.62
+                and (foreign_ratio >= 2.0 or trust_ratio >= 1.5)
             )
             is_strict_short = (
                 (ref_price < ma5 or ref_price < ma10)
-                and (black_k_body_pct > 2.0 or upper_shadow_pct > 2.5)
+                and (black_k_body_pct >= 1.8 or upper_shadow_pct >= 2.2)
                 and rsi6 < 55.0
-                and (foreign_ratio < -3.0 or trust_ratio < -3.0)
+                and chg_pct > -8.5  # avoid already limit-down stocks
+                and (foreign_ratio <= -2.5 or trust_ratio <= -1.5)
             )
             if is_strict_long:
                 pools[band]["strict"].append(build_item("LONG", "strict"))
@@ -292,38 +312,42 @@ def screen_stocks(
                 pools[band]["strict"].append(build_item("SHORT", "strict"))
                 continue
 
-        # Tier 2: Moderate signal (still high liquidity & clear technical/inst alignment)
+        # Tier 2: Moderate signal (aligned institutional + technical trend, non-exhausted)
         if amp_pct >= 2.2 and vol_ratio >= 1.15:
             if (
                 ref_price > ma5
-                and bias_5d < 8.5
-                and 50.0 <= rsi6 <= 82.0
-                and close_pos >= 0.58
-                and (foreign_ratio > 1.0 or trust_ratio > 1.0)
+                and 0.0 < bias_5d <= 5.5
+                and -0.5 <= chg_pct <= 7.0
+                and 48.0 <= rsi6 <= 74.0
+                and close_pos >= 0.55
+                and (foreign_ratio >= 1.2 or trust_ratio >= 0.8)
             ):
                 pools[band]["moderate"].append(build_item("LONG", "moderate"))
                 continue
             if (
                 (ref_price < ma5 or ref_price < ma10)
-                and (black_k_body_pct > 1.0 or upper_shadow_pct > 1.5)
+                and (black_k_body_pct >= 1.0 or upper_shadow_pct >= 1.5)
                 and rsi6 < 58.0
-                and (foreign_ratio < -1.0 or trust_ratio < -1.0)
+                and chg_pct > -8.5
+                and (foreign_ratio <= -1.2 or trust_ratio <= -0.8)
             ):
                 pools[band]["moderate"].append(build_item("SHORT", "moderate"))
                 continue
 
-        # Tier 3: High-liquidity active day-trade fallback (ensures 10 picks per band if available)
-        if amp_pct >= 2.0:
-            if ref_price >= ma5 and close_pos >= 0.5:
-                pools[band]["liquid"].append(build_item("LONG", "liquid"))
-            else:
-                pools[band]["liquid"].append(build_item("SHORT", "liquid"))
+        # Tier 3: Quality institutional-aligned fallback (only used to ensure >= 3 picks per band)
+        if amp_pct >= 2.0 and (abs(foreign_ratio) >= 1.0 or abs(trust_ratio) >= 0.8):
+            if ref_price >= ma5 and bias_5d <= 6.0 and (foreign_ratio >= 1.0 or trust_ratio >= 0.8):
+                pools[band]["quality"].append(build_item("LONG", "quality"))
+            elif ref_price <= ma5 and (foreign_ratio <= -1.0 or trust_ratio <= -0.8):
+                pools[band]["quality"].append(build_item("SHORT", "quality"))
 
     selected: list[dict[str, Any]] = []
-    for band in ("RANGE_100_140", "UNDER_100"):
+    for band in BAND_ORDER:
         band_picks: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for tier_name in ("strict", "moderate", "liquid"):
+
+        # First fill from strict + moderate up to PICKS_PER_PRICE_BAND (5)
+        for tier_name in ("strict", "moderate"):
             candidates = sorted(pools[band][tier_name], key=lambda x: x["score"], reverse=True)
             for item in candidates:
                 if item["ticker"] in seen:
@@ -334,15 +358,27 @@ def screen_stocks(
                     break
             if len(band_picks) >= PICKS_PER_PRICE_BAND:
                 break
+
+        # Only dip into quality fallback if band has < MIN_PICKS_PER_BAND_FALLBACK (3)
+        if len(band_picks) < MIN_PICKS_PER_BAND_FALLBACK:
+            quality_sorted = sorted(pools[band]["quality"], key=lambda x: x["score"], reverse=True)
+            for item in quality_sorted:
+                if item["ticker"] in seen:
+                    continue
+                band_picks.append(item)
+                seen.add(item["ticker"])
+                if len(band_picks) >= MIN_PICKS_PER_BAND_FALLBACK:
+                    break
+
         logger.info(
-            "Band %s selected %d picks (strict=%d, moderate=%d, liquid=%d).",
+            "Band %s selected %d picks (strict=%d, moderate=%d, quality=%d).",
             band,
             len(band_picks),
             len(pools[band]["strict"]),
             len(pools[band]["moderate"]),
-            len(pools[band]["liquid"]),
+            len(pools[band]["quality"]),
         )
         selected.extend(band_picks)
 
-    logger.info("Total screened picks across both price bands: %d.", len(selected))
+    logger.info("Total screened picks across 4 price bands (<=400): %d.", len(selected))
     return selected

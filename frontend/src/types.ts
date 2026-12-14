@@ -24,8 +24,14 @@ export interface LiveQuote {
   source: 'twse' | 'yahoo';
 }
 
+export type PriceBandKey =
+  | 'UNDER_100'
+  | 'RANGE_100_200'
+  | 'RANGE_200_300'
+  | 'RANGE_300_400';
+
 export interface PickMetrics {
-  price_band?: 'UNDER_100' | 'RANGE_100_140' | string;
+  price_band?: PriceBandKey | string;
   quote_date?: string;
   close?: number;
   change_pct?: number;

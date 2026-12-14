@@ -4,11 +4,11 @@ import { BacktestView } from './components/BacktestView';
 import { GuideView } from './components/GuideView';
 import { PickCard } from './components/PickCard';
 import { supabase } from './lib/supabase';
-import type { DailyPick, DirectionType, LiveQuote, SessionType } from './types';
+import type { DailyPick, DirectionType, LiveQuote, PriceBandKey, SessionType } from './types';
 
 type TabType = 'today' | 'backtest' | 'guide';
 type DirectionFilter = 'ALL' | DirectionType;
-type PriceBandFilter = 'ALL' | 'RANGE_100_140' | 'UNDER_100';
+type PriceBandFilter = 'ALL' | PriceBandKey;
 
 const SUPABASE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined) || '';
 
@@ -29,12 +29,12 @@ function isTwMarketHours(): boolean {
   return mins >= 8 * 60 + 55 && mins <= 13 * 60 + 35;
 }
 
-function getPriceBand(p: DailyPick): 'RANGE_100_140' | 'UNDER_100' | 'OTHER' {
-  const tag = p.metrics_json?.price_band;
-  if (tag === 'RANGE_100_140' || tag === 'UNDER_100') return tag;
+function getPriceBand(p: DailyPick): PriceBandKey | 'OTHER' {
   const price = Number(p.ref_price);
-  if (price >= 100 && price <= 140) return 'RANGE_100_140';
-  if (price < 100) return 'UNDER_100';
+  if (price > 15 && price < 100) return 'UNDER_100';
+  if (price >= 100 && price < 200) return 'RANGE_100_200';
+  if (price >= 200 && price < 300) return 'RANGE_200_300';
+  if (price >= 300 && price <= 400) return 'RANGE_300_400';
   return 'OTHER';
 }
 
@@ -169,12 +169,19 @@ export default function App() {
     }
   }, [fetchPicks, fetchLiveQuotes, latestTickersKey]);
 
-  const band100To140Count = latestSessionData.picks.filter(
-    (p) => getPriceBand(p) === 'RANGE_100_140'
-  ).length;
-  const bandUnder100Count = latestSessionData.picks.filter(
-    (p) => getPriceBand(p) === 'UNDER_100'
-  ).length;
+  const bandCounts = useMemo(() => {
+    const counts: Record<PriceBandKey, number> = {
+      UNDER_100: 0,
+      RANGE_100_200: 0,
+      RANGE_200_300: 0,
+      RANGE_300_400: 0,
+    };
+    for (const p of latestSessionData.picks) {
+      const b = getPriceBand(p);
+      if (b !== 'OTHER') counts[b] += 1;
+    }
+    return counts;
+  }, [latestSessionData.picks]);
 
   const bandFilteredPicks = useMemo(() => {
     if (priceBandFilter === 'ALL') return latestSessionData.picks;
@@ -269,13 +276,15 @@ export default function App() {
               </button>
             </div>
 
-            {/* Price Band Selector: 100-140元 vs 100元以下 */}
-            <div className="grid grid-cols-3 gap-1.5">
+            {/* Price Band Selector: 4 bands (every 100 TWD up to 400 TWD) */}
+            <div className="grid grid-cols-5 gap-1">
               {(
                 [
-                  { key: 'ALL', label: `全價位 (${latestSessionData.picks.length})` },
-                  { key: 'RANGE_100_140', label: `100-140元 (${band100To140Count})` },
-                  { key: 'UNDER_100', label: `100元以下 (${bandUnder100Count})` },
+                  { key: 'ALL', label: '全價位', count: latestSessionData.picks.length },
+                  { key: 'UNDER_100', label: '<100', count: bandCounts.UNDER_100 },
+                  { key: 'RANGE_100_200', label: '100-200', count: bandCounts.RANGE_100_200 },
+                  { key: 'RANGE_200_300', label: '200-300', count: bandCounts.RANGE_200_300 },
+                  { key: 'RANGE_300_400', label: '300-400', count: bandCounts.RANGE_300_400 },
                 ] as const
               ).map((band) => {
                 const active = priceBandFilter === band.key;
@@ -284,13 +293,16 @@ export default function App() {
                     key={band.key}
                     type="button"
                     onClick={() => setPriceBandFilter(band.key)}
-                    className={`rounded-lg py-1 text-[11px] font-semibold border transition-colors ${
+                    className={`rounded-lg py-1 px-0.5 text-center border transition-colors ${
                       active
                         ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                         : 'bg-surface border-slate-800 text-slate-400'
                     }`}
                   >
-                    {band.label}
+                    <div className="text-[10px] font-semibold leading-tight">{band.label}</div>
+                    <div className="text-[9px] font-mono opacity-80 leading-tight">
+                      ({band.count})
+                    </div>
                   </button>
                 );
               })}
